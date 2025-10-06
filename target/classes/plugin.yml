@@ -1,0 +1,23 @@
+name: ShareEnderChest
+main: com.example.shareec.ShareEnderChestPlugin
+version: 1.0.0
+api-version: 1.21
+author: PIARIS
+website: https://example.com
+description: プレイヤー間でエンダーチェストを共有できるPaperプラグイン
+load: POSTWORLD
+softdepend: [Vault, PlaceholderAPI] # Optional 安定化目的
+
+commands:
+  shareec:
+    description: ShareEnderChestのメインコマンド
+    usage: /shareec <add|remove|timelist|on|off|settings|help|admin>
+    aliases: [sec]
+
+permissions:
+  shareec.use:
+    description: ShareEnderChestの基本コマンドを使用可能
+    default: true
+  shareec.admin:
+    description: 管理者用コマンドを使用可能
+    default: op

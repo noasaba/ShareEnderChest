@@ -1,0 +1,49 @@
+# =====================================================
+# ShareEnderChest 設定ファイル
+# =====================================================
+# このファイルは初回起動時に自動生成されます。
+# 編集後は /reload ではなくサーバー再起動を推奨します。
+# =====================================================
+
+# プラグイン全体を有効にするか
+enabled: true
+
+# デフォルトで共有できる最大人数
+# 例: 2 に設定した場合、/shareec add で2人まで追加可能
+#     管理者が /shareec admin time <数> で変更可能
+default_share_limit: 2
+
+# OpenInv との競合回避設定
+# true の場合、FileLockで競合防止を行う
+openinv_sync: true
+
+# OpenInv に優先権を与えるか
+# true の場合、OpenInv使用中にShareECからアクセスすると拒否
+openinv_priority: true
+
+# 保存関連設定
+save:
+  # GUIを閉じた時に即保存する
+  on_close: true
+
+# メッセージ設定（カラーコード可）
+messages:
+  prefix: "§b[ShareEC]§r "
+  no_permission: "§cこのコマンドを使う権限がありません。"
+  plugin_disabled: "§c現在、ShareEnderChestは無効化されています。"
+  share_success: "§a%count%名のプレイヤーと共有しました！"
+  share_limit: "§c共有できるプレイヤーは%limit%名までです。"
+  already_shared: "§eそのプレイヤーとはすでに共有しています。"
+  not_shared: "§cそのプレイヤーとは共有していません。"
+  removed: "§e%name% との共有を解除しました。"
+  on_enabled: "§a共有機能を有効化しました。"
+  on_disabled: "§e共有機能を無効化しました。"
+  locked: "§c今はエンダーチェストを開くことができません。しばらく待ってください。"
+  save_error: "§cエンダーチェストの保存中にエラーが発生しました。"
+  data_error: "§cデータの読み込みに失敗しました。"
+
+# 管理者専用メッセージ
+admin_messages:
+  set_limit: "§a共有上限を %limit% に設定しました。"
+  plugin_on: "§aShareEnderChestを有効化しました。"
+  plugin_off: "§cShareEnderChestを無効化しました。"
