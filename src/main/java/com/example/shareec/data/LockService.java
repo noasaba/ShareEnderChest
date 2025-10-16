@@ -1,72 +1,92 @@
 package com.example.shareec.data;
 
 import com.example.shareec.ShareEnderChestPlugin;
-import org.bukkit.entity.Player;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.StandardOpenOption;
 import java.util.*;
 
-/**
- * OpenInvなどによる同時アクセスを防ぐロック制御クラス（共有閲覧許可版）
- */
 public class LockService {
 
     private final ShareEnderChestPlugin plugin;
 
-    // UUID単位の「編集中」ロック管理
+    // メモリロック（プロセス内排他）
     private final Set<UUID> editingPlayers = new HashSet<>();
+
+    // 追加：簡易ファイルロック（別スレッドや再起動時の痕跡保持用）
+    private final Map<UUID, FileLock> fileLocks = new HashMap<>();
+    private final Map<UUID, FileChannel> fileChannels = new HashMap<>();
 
     public LockService(ShareEnderChestPlugin plugin) {
         this.plugin = plugin;
     }
 
-    /**
-     * 指定プレイヤーが「編集中」か確認
-     */
-    public boolean isLocked(UUID uuid) {
+    public synchronized boolean isLocked(UUID uuid) {
         return editingPlayers.contains(uuid);
     }
 
     /**
-     * ロックを試行（成功ならtrue）
-     * - 共有閲覧は許可するが、同一プレイヤーが同時編集しようとすると拒否。
+     * 編集ロックを試行。
+     * - メモリロック（同プロセス内）
+     * - 可能ならファイルロック（簡易）
      */
     public synchronized boolean tryLock(UUID uuid) {
         if (editingPlayers.contains(uuid)) {
             return false;
         }
+
+        // メモリロック確保
         editingPlayers.add(uuid);
-        plugin.getLogger().fine("Lock acquired for " + uuid);
+
+        // 可能ならファイルロックも試す（失敗しても致命ではない）
+        try {
+            File lockDir = new File(plugin.getDataFolder(), "locks");
+            if (!lockDir.exists()) lockDir.mkdirs();
+            File lockFile = new File(lockDir, uuid.toString() + ".lock");
+
+            FileChannel ch = FileChannel.open(lockFile.toPath(),
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+            FileLock fl = ch.tryLock(); // 取得できない場合はnull
+
+            if (fl != null) {
+                fileLocks.put(uuid, fl);
+                fileChannels.put(uuid, ch);
+            } else {
+                // ファイルロックが取れなかった場合でも、メモリロックは保持
+                // （他プラグインはこのファイルロックを見ない可能性があるため、ここでは通知程度）
+                plugin.getLogger().fine("File lock not acquired for " + uuid + " (maybe held externally).");
+            }
+        } catch (IOException e) {
+            plugin.getLogger().warning("LockService: file lock failed for " + uuid + " : " + e.getMessage());
+        }
         return true;
     }
 
-    /**
-     * ロック解除
-     */
+    /** ロック解除（メモリ＆ファイル） */
     public synchronized void unlock(UUID uuid) {
-        if (editingPlayers.remove(uuid)) {
-            plugin.getLogger().fine("Lock released for " + uuid);
+        editingPlayers.remove(uuid);
+
+        FileLock fl = fileLocks.remove(uuid);
+        FileChannel ch = fileChannels.remove(uuid);
+        if (fl != null) {
+            try { fl.release(); } catch (IOException ignored) {}
+        }
+        if (ch != null) {
+            try { ch.close(); } catch (IOException ignored) {}
         }
     }
 
-    /**
-     * 全ロック解除（サーバー終了時）
-     */
+    /** サーバー停止時など全解除 */
     public synchronized void releaseAllLocks() {
-        editingPlayers.clear();
+        for (UUID u : new HashSet<>(editingPlayers)) unlock(u);
         plugin.getLogger().info("LockService: 全ロックを解除しました。");
     }
 
-    /**
-     * OpenInvとの競合検出（簡易）
-     */
-    public boolean isOpenInvActive(Player target) {
-        return editingPlayers.contains(target.getUniqueId());
-    }
-
-    /**
-     * デバッグ用：現在ロック中のUUIDを返す
-     */
-    public Set<UUID> getLockedPlayers() {
-        return Collections.unmodifiableSet(editingPlayers);
+    /** 現在ロック中のUUID一覧（デバッグ用） */
+    public synchronized Set<UUID> getLockedPlayers() {
+        return Collections.unmodifiableSet(new HashSet<>(editingPlayers));
     }
 }

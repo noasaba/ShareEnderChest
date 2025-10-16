@@ -1,7 +1,14 @@
 com\example\shareec\command\AdminCommand.class
+com\example\shareec\gui\EnderChestSyncService.class
+com\example\shareec\gui\GuiManager.class
+com\example\shareec\command\ShareCommand.class
+com\example\shareec\log\ChestWatcher.class
+com\example\shareec\gui\EnderChestSyncService$View.class
+com\example\shareec\gui\GuiFactory.class
 com\example\shareec\ShareEnderChestPlugin.class
+com\example\shareec\gui\GuiListener.class
 com\example\shareec\data\DataStore.class
 com\example\shareec\data\LockService.class
-com\example\shareec\command\ShareCommand.class
-com\example\shareec\gui\UnifiedGui.class
+com\example\shareec\log\LogManager.class
+com\example\shareec\visual\VisualSoundManager.class
 com\example\shareec\command\HelpCommand.class

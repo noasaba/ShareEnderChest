@@ -6,13 +6,14 @@ author: PIARIS
 website: https://example.com
 description: プレイヤー間でエンダーチェストを共有できるPaperプラグイン
 load: POSTWORLD
-softdepend: [Vault, PlaceholderAPI] # Optional 安定化目的
+softdepend: [Vault, PlaceholderAPI, OpenInv]  # Optional 安定化目的
 
 commands:
   shareec:
     description: ShareEnderChestのメインコマンド
-    usage: /shareec <add|remove|timelist|on|off|settings|help|admin>
+    usage: /shareec <add|remove|timelist|on|off|settings|help|admin|status|openinv>
     aliases: [sec]
+    tab-completer: com.example.shareec.command.ShareCommand  # ← これ追加
 
 permissions:
   shareec.use:

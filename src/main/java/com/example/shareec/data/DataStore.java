@@ -5,6 +5,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,15 +29,8 @@ public class DataStore {
     // メモリキャッシュ
     private final Map<UUID, List<UUID>> sharedToMap = new HashMap<>();
     private final Map<UUID, List<UUID>> sharedFromMap = new HashMap<>();
-    private final Map<UUID, Boolean> enabledMap = new HashMap<>();
+    private final Map<UUID, Boolean> playerEnabledMap = new HashMap<>(); // ← 統一
     private final Map<UUID, Integer> limitMap = new HashMap<>();
-
-    public DataStore(ShareEnderChestPlugin plugin) {
-        this.plugin = plugin;
-        dataFile = new File(plugin.getDataFolder(), "data.yml");
-        adminFile = new File(plugin.getDataFolder(), "admins.yml");
-        load();
-    }
 
     // ===================================================
     // 初期化
@@ -53,7 +49,7 @@ public class DataStore {
     private void loadPlayers() {
         sharedToMap.clear();
         sharedFromMap.clear();
-        enabledMap.clear();
+        playerEnabledMap.clear();
         limitMap.clear();
 
         if (dataConfig.getConfigurationSection("players") == null) return;
@@ -72,7 +68,7 @@ public class DataStore {
 
             sharedToMap.put(uuid, toList);
             sharedFromMap.put(uuid, fromList);
-            enabledMap.put(uuid, enabled);
+            playerEnabledMap.put(uuid, enabled); // ← 修正済み
             limitMap.put(uuid, limit);
         }
 
@@ -101,7 +97,7 @@ public class DataStore {
                 sharedFromMap.getOrDefault(uuid, new ArrayList<>())
                         .stream().map(UUID::toString).toList());
         dataConfig.set("players." + uuid + ".enabled",
-                enabledMap.getOrDefault(uuid, true));
+                playerEnabledMap.getOrDefault(uuid, true)); // ← 修正済み
         dataConfig.set("players." + uuid + ".limit",
                 limitMap.getOrDefault(uuid, plugin.getConfig().getInt("default_share_limit", 2)));
 
@@ -156,13 +152,8 @@ public class DataStore {
     // ===================================================
     // オンオフ設定
     // ===================================================
-    public boolean isEnabled(UUID uuid) {
-        return enabledMap.getOrDefault(uuid, true);
-    }
-
-    public void setPlayerEnabled(UUID uuid, boolean state) {
-        enabledMap.put(uuid, state);
-        savePlayer(uuid);
+    public boolean isPlayerEnabled(UUID uuid) {
+        return playerEnabledMap.getOrDefault(uuid, false);
     }
 
     // ===================================================
@@ -207,7 +198,7 @@ public class DataStore {
         dataConfig.set("players." + uuid, null);
         sharedToMap.remove(uuid);
         sharedFromMap.remove(uuid);
-        enabledMap.remove(uuid);
+        playerEnabledMap.remove(uuid); // ← 修正済み
         limitMap.remove(uuid);
         try {
             dataConfig.save(dataFile);
@@ -215,4 +206,130 @@ public class DataStore {
             plugin.getLogger().severe("プレイヤーデータ削除中にエラー: " + e.getMessage());
         }
     }
+
+    // ===================================================
+    // 管理者が現在ONのプレイヤー一覧
+    // ===================================================
+    // ===== 有効プレイヤー一覧取得 =====
+    public List<String> getEnabledPlayers() {
+        List<String> enabled = new ArrayList<>();
+
+        ConfigurationSection players = dataConfig.getConfigurationSection("players");
+        if (players == null) return enabled;
+
+        for (String key : players.getKeys(false)) {
+            boolean enabledFlag = dataConfig.getBoolean("players." + key + ".enabled", false);
+            if (enabledFlag) {
+                String name = Bukkit.getOfflinePlayer(UUID.fromString(key)).getName();
+                if (name != null) {
+                    enabled.add(name);
+                }
+            }
+        }
+
+        return enabled;
+    }
+
+    // ===== プレイヤーのON/OFF設定を保存 =====
+    public void setPlayerEnabled(UUID uuid, boolean enabled) {
+        // メモリ上のデータを即時更新
+        playerEnabledMap.put(uuid, enabled);
+
+        // ファイルにも保存
+        dataConfig.set("players." + uuid.toString() + ".enabled", enabled);
+        savePlayer(uuid); // ← saveAll() より効率が良く、1人分だけ保存
+    }
+
+    // ===================================================
+    // BAN系
+    // ===================================================
+
+    // ===== BAN管理 =====
+    private final File banFile;
+    private final FileConfiguration banConfig;
+    private final Set<UUID> bannedPlayers = new HashSet<>();
+
+    // ===================================================
+    // BAN関連 
+    // ===================================================
+    public DataStore(ShareEnderChestPlugin plugin) {
+        this.plugin = plugin;
+        dataFile = new File(plugin.getDataFolder(), "data.yml");
+        adminFile = new File(plugin.getDataFolder(), "admins.yml");
+        load();
+
+        // 🔽 BANファイル初期化
+        banFile = new File(plugin.getDataFolder(), "ban.yml");
+        if (!banFile.exists()) {
+            try {
+                banFile.createNewFile();
+            } catch (IOException e) {
+                plugin.getLogger().warning("ban.yml の作成に失敗しました。");
+            }
+        }
+        banConfig = YamlConfiguration.loadConfiguration(banFile);
+
+        // 🔽 BANリスト読込
+        if (banConfig.contains("banned")) {
+            ConfigurationSection bannedSection = banConfig.getConfigurationSection("banned");
+            if (bannedSection != null) {
+                for (String key : bannedSection.getKeys(false)) {
+                    try {
+                        UUID uuid = UUID.fromString(key);
+                        bannedPlayers.add(uuid);
+                    } catch (IllegalArgumentException ignored) {}
+                }
+            }
+        }
+    }
+
+    // ===== BAN操作 =====
+    public void banPlayer(UUID uuid) {
+        bannedPlayers.add(uuid);
+        OfflinePlayer p = Bukkit.getOfflinePlayer(uuid);
+        String name = (p != null && p.getName() != null) ? p.getName() : "unknown";
+
+        // 📅 現在時刻をフォーマット
+        String date = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date());
+
+        // 🔽 ban.yml に詳細保存
+        banConfig.set("banned." + uuid + ".name", name);
+        banConfig.set("banned." + uuid + ".uuid", uuid.toString());
+        banConfig.set("banned." + uuid + ".date", date);
+
+        saveBanList();
+    }
+
+    public void unbanPlayer(UUID uuid) {
+        bannedPlayers.remove(uuid);
+        banConfig.set("banned." + uuid.toString(), null);
+        saveBanList();
+    }
+
+    public boolean isBanned(UUID uuid) {
+        return bannedPlayers.contains(uuid);
+    }
+
+    public Set<UUID> getBannedPlayers() {
+        return new HashSet<>(bannedPlayers);
+    }
+
+    // ===== BANリスト保存 =====
+    private void saveBanList() {
+        try {
+            banConfig.save(banFile);
+        } catch (IOException e) {
+            plugin.getLogger().warning("ban.yml の保存に失敗しました: " + e.getMessage());
+        }
+    }
+
+    // ===== BAN情報取得 =====
+    public String getBanName(UUID uuid) {
+        return banConfig.getString("banned." + uuid + ".name", "(不明)");
+    }
+
+    public String getBanDate(UUID uuid) {
+        return banConfig.getString("banned." + uuid + ".date", "(不明)");
+    }
+
 }

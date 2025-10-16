@@ -7,6 +7,10 @@ import org.bukkit.ChatColor;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
+import net.md_5.bungee.api.chat.ClickEvent;
+import net.md_5.bungee.api.chat.ComponentBuilder;
+import net.md_5.bungee.api.chat.HoverEvent;
+import net.md_5.bungee.api.chat.TextComponent;
 
 import java.util.*;
 
@@ -53,6 +57,10 @@ public class AdminCommand implements CommandExecutor {
             case "on" -> handlePluginToggle(sender, true);
             case "off" -> handlePluginToggle(sender, false);
             default -> sendAdminHelp(sender);
+            case "status" -> handleStatus(sender, args);
+            case "ban" -> handleBan(sender, args);
+            case "unban" -> handleUnban(sender, args);
+            case "banlist" -> handleBanList(sender);
         }
         return true;
     }
@@ -152,16 +160,191 @@ public class AdminCommand implements CommandExecutor {
     }
 
     // ===================================================
+    //  /shareec admin status
+    //  /shareec admin status on|off <player>
+    //  /shareec admin status openinv
+    // ===================================================
+    private void handleStatus(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player) || !player.hasPermission("shareec.admin")) {
+            sender.sendMessage(ChatColor.RED + "このコマンドは管理者専用です。");
+            return;
+        }
+
+        // ===== /shareec admin status =====
+        if (args.length == 2) {
+            List<String> enabledPlayers = plugin.getDataStore().getEnabledPlayers();
+            if (enabledPlayers.isEmpty()) {
+                sender.sendMessage(ChatColor.GRAY + "現在ONのプレイヤーはいません。");
+                return;
+            }
+
+            sender.sendMessage(ChatColor.AQUA + "===== ShareEnderChest 有効プレイヤー一覧 =====");
+            for (String name : enabledPlayers) {
+                sender.sendMessage(ChatColor.GREEN + "- " + name);
+            }
+            sender.sendMessage(ChatColor.YELLOW + "（計 " + enabledPlayers.size() + " 名）");
+            return;
+        }
+
+        // ===== /shareec admin status openinv =====
+        if (args.length == 3 && args[2].equalsIgnoreCase("openinv")) {
+            org.bukkit.plugin.Plugin openInvPlugin = plugin.getServer().getPluginManager().getPlugin("OpenInv");
+
+            boolean found = openInvPlugin != null;
+            boolean enabled = found && openInvPlugin.isEnabled();
+
+            sender.sendMessage(ChatColor.AQUA + "==== ShareEnderChest 状態 ====");
+            sender.sendMessage(ChatColor.GRAY + "OpenInv プラグイン: " +
+                    (found ? (enabled ? ChatColor.GREEN + "有効 ✅" : ChatColor.RED + "無効 ❌")
+                            : ChatColor.RED + "見つかりません ❌"));
+            sender.sendMessage(ChatColor.GRAY + "リアルタイム同期モード: " +
+                    (enabled ? ChatColor.GREEN + "OpenInv連携モード" : ChatColor.YELLOW + "ShareEC単独モード"));
+            sender.sendMessage(ChatColor.AQUA + "===========================");
+            return;
+        }
+
+        // ===== /shareec admin status on|off <player> =====
+        if (args.length == 4 && (args[2].equalsIgnoreCase("on") || args[2].equalsIgnoreCase("off"))) {
+            String subAction = args[2].toLowerCase(Locale.ROOT);
+            String targetName = args[3];
+
+            OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
+            if (target == null || (target.getName() == null && !target.hasPlayedBefore())) {
+                sender.sendMessage(ChatColor.RED + "そのプレイヤーは存在しません。");
+                return;
+            }
+
+            boolean state = subAction.equals("on");
+            plugin.getDataStore().setPlayerEnabled(target.getUniqueId(), state);
+
+            sender.sendMessage(ChatColor.YELLOW + target.getName() + " のShareEnderChestを " + (state ? "ON" : "OFF") + " にしました。");
+
+            if (!state && target.isOnline()) {
+                Player online = target.getPlayer();
+                if (online != null) {
+                    plugin.getGuiManager().close(online);
+                    online.closeInventory();
+                    online.sendMessage(ChatColor.RED + "管理者によりShareEnderChest機能が無効化されました。");
+                }
+            }
+            return;
+        }
+
+        sender.sendMessage(ChatColor.RED + "使用方法: /shareec admin status または /shareec admin status on|off <プレイヤー> または /shareec admin status openinv");
+    }
+
+    // ===================================================
     //  /shareec admin on / off
     // ===================================================
     private void handlePluginToggle(CommandSender sender, boolean state) {
         plugin.getConfig().set("enabled", state);
         plugin.saveConfig();
 
-        if (state)
+        if (state) {
             sender.sendMessage(ChatColor.GREEN + "ShareEnderChestを有効化しました。");
-        else
+        } else {
             sender.sendMessage(ChatColor.RED + "ShareEnderChestを無効化しました。");
+
+            // 🔒 全員のGUIを閉じて通常のエンダーチェスト状態に戻す
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                plugin.getGuiManager().close(p);
+                p.closeInventory();
+                p.sendMessage(ChatColor.RED + "共有エンダーチェスト機能が一時的に無効化されました。");
+            }
+        }
+    }
+
+    // ===================================================
+    //  /BANコマンド系
+    // ===================================================
+    // BANするコマンド
+    private void handleBan(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(ChatColor.RED + "使用方法: /shareec admin ban <プレイヤー>");
+            return;
+        }
+
+        OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
+        UUID uuid = target.getUniqueId();
+
+        if (plugin.getDataStore().isBanned(uuid)) {
+            sender.sendMessage(ChatColor.YELLOW + target.getName() + " はすでにBANされています。");
+            return;
+        }
+
+        plugin.getDataStore().banPlayer(uuid);
+        plugin.getDataStore().setPlayerEnabled(uuid, false);
+
+        sender.sendMessage(ChatColor.RED + target.getName() + " をBANしました。");
+
+        Player online = target.getPlayer();
+        if (online != null && online.isOnline()) {
+            plugin.getGuiManager().close(online);
+            online.closeInventory();
+            online.sendMessage(ChatColor.RED + "あなたのShareEnderChest機能はBANされました。");
+        }
+    }
+
+    // BAN解除
+    private void handleUnban(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(ChatColor.RED + "使用方法: /shareec admin unban <プレイヤー>");
+            return;
+        }
+
+        OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
+        UUID uuid = target.getUniqueId();
+
+        if (!plugin.getDataStore().isBanned(uuid)) {
+            sender.sendMessage(ChatColor.YELLOW + target.getName() + " はBANされていません。");
+            return;
+        }
+
+        plugin.getDataStore().unbanPlayer(uuid);
+        sender.sendMessage(ChatColor.GREEN + target.getName() + " のBANを解除しました。");
+
+        Player online = target.getPlayer();
+        if (online != null && online.isOnline()) {
+            online.sendMessage(ChatColor.GREEN + "あなたのShareEnderChest機能のBANが解除されました。");
+        }
+    }
+
+    // ===================================================
+    //  /shareec admin banlist
+    // ===================================================
+    private void handleBanList(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("このコマンドはプレイヤーのみ使用できます。");
+            return;
+        }
+
+        Set<UUID> banned = plugin.getDataStore().getBannedPlayers();
+        if (banned.isEmpty()) {
+            player.sendMessage(ChatColor.GRAY + "BANされているプレイヤーはいません。");
+            return;
+        }
+
+        player.sendMessage(ChatColor.RED + "===== BANリスト =====");
+
+        for (UUID uuid : banned) {
+            String name = plugin.getDataStore().getBanName(uuid);
+            String date = plugin.getDataStore().getBanDate(uuid);
+
+            // [unban] ボタンをクリックで解除コマンドを補完
+            TextComponent unban = new TextComponent(ChatColor.YELLOW + "[unban]");
+            unban.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/shareec admin unban " + name));
+            unban.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                    new ComponentBuilder("クリックで解除コマンドを入力").color(net.md_5.bungee.api.ChatColor.GRAY).create()));
+
+            player.spigot().sendMessage(
+                    new ComponentBuilder(ChatColor.GRAY + date + "  ")
+                            .append(ChatColor.RED + name + "  ")
+                            .append(unban)
+                            .create()
+            );
+        }
+
+        player.sendMessage(ChatColor.YELLOW + "（計 " + banned.size() + " 名）");
     }
 
     // ===================================================

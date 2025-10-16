@@ -2,48 +2,66 @@ package com.example.shareec.command;
 
 import com.example.shareec.ShareEnderChestPlugin;
 import com.example.shareec.data.DataStore;
-import com.example.shareec.gui.UnifiedGui;
-import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
+import com.example.shareec.gui.GuiManager;
+import org.bukkit.*;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
+import com.example.shareec.log.ChestWatcher;
 
 import java.util.*;
 
 /**
- * /shareec コマンド
- * UnifiedGui対応 + openecサブコマンド（GUI専用）+ config GUI追加
+ * ✅ ShareCommand
+ * UnifiedGui 廃止後の最新版。
+ * /shareec add/remove/on/off/config/openec/timelist/help 対応。
  */
 public class ShareCommand implements CommandExecutor, TabCompleter {
 
     private final ShareEnderChestPlugin plugin;
     private final DataStore data;
-    private final UnifiedGui unifiedGui;
-    private final Set<UUID> guiAuthorized = new HashSet<>(); // GUI経由許可フラグ
+    private final GuiManager guiManager;
+    private final Set<UUID> guiAuthorized = new HashSet<>();
+    private final AdminCommand adminCommand;
 
     public ShareCommand(ShareEnderChestPlugin plugin) {
         this.plugin = plugin;
         this.data = plugin.getDataStore();
-        this.unifiedGui = plugin.getUnifiedGui();
+        this.guiManager = plugin.getGuiManager();
+        this.adminCommand = new AdminCommand(plugin);
     }
 
-    /** GUIからのみコマンド実行を許可 */
+    /** GUI経由でのみ使える専用許可 */
     public void authorizeFromGui(UUID playerId) {
         guiAuthorized.add(playerId);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> guiAuthorized.remove(playerId), 40L); // 2秒でリセット
+        Bukkit.getScheduler().runTaskLater(plugin, () -> guiAuthorized.remove(playerId), 40L); // 2秒で削除
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(ChatColor.RED + "このコマンドはプレイヤーのみ使用できます。");
+            sender.sendMessage(ChatColor.RED + "このコマンドはプレイヤー専用です。");
             return true;
+        }
+
+        // 🔒 BANチェック追加
+        if (plugin.getDataStore().isBanned(player.getUniqueId())) {
+            player.sendMessage(ChatColor.RED + "あなたはShareEnderChest機能をBANされています！");
+            player.sendMessage(ChatColor.GRAY + "管理者により機能が制限されています。");
+            return true; // ここで処理を中断（コマンド拒否）
         }
 
         if (args.length == 0) {
             sendHelp(player);
             return true;
+        }
+
+        // 🔒 プラグイン全体が無効の場合（管理者以外は使用禁止）
+        if (!plugin.getConfig().getBoolean("enabled", true)) {
+            if (!(sender.hasPermission("shareec.admin") || sender.isOp())) {
+                sender.sendMessage(ChatColor.RED + "現在ShareEnderChest機能は一時的に停止中です。");
+                return true;
+            }
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
@@ -53,39 +71,46 @@ public class ShareCommand implements CommandExecutor, TabCompleter {
             case "timelist" -> handleTimelist(player);
             case "on" -> handleToggle(player, true);
             case "off" -> handleToggle(player, false);
-            case "config" -> handleConfig(player, args); // ✅ 新しい設定GUI呼び出し
+            case "config" -> handleConfig(player, args);
             case "openec" -> handleOpenEc(player, args);
             case "help" -> sendHelp(player);
+
             default -> sendHelp(player);
+
+            case "admin" -> {
+                adminCommand.onCommand(sender, command, label, args);
+                return true;
+            }
         }
         return true;
     }
 
     // ===================================================
-    // /shareec config [プレイヤー名]
+    // /shareec config [player]
     // ===================================================
     private void handleConfig(Player player, String[] args) {
         if (args.length == 1) {
-            unifiedGui.openConfigGui(player);
-        } else {
-            OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
-            if (target == null || !target.hasPlayedBefore()) {
-                player.sendMessage(ChatColor.RED + "そのプレイヤーは存在しません。");
-                return;
-            }
-
-            List<UUID> sharedTo = data.getSharedTo(player.getUniqueId());
-            if (!sharedTo.contains(target.getUniqueId())) {
-                player.sendMessage(ChatColor.RED + "そのプレイヤーとは共有していません。");
-                return;
-            }
-
-            unifiedGui.openPlayerConfigGui(player, target.getUniqueId());
+            guiManager.openConfigFromCommand(player);
+            return;
         }
+
+        OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
+        if (target == null || !target.hasPlayedBefore()) {
+            player.sendMessage(ChatColor.RED + "そのプレイヤーは存在しません。");
+            return;
+        }
+
+        List<UUID> sharedTo = data.getSharedTo(player.getUniqueId());
+        if (!sharedTo.contains(target.getUniqueId())) {
+            player.sendMessage(ChatColor.RED + "そのプレイヤーとは共有していません。");
+            return;
+        }
+
+        guiManager.openDetailFromConfig2(player, target.getUniqueId());
     }
 
     // ===================================================
-    // /shareec openec <プレイヤー>（GUI専用）
+    // /shareec openec <player>（GUI専用）
     // ===================================================
     private void handleOpenEc(Player player, String[] args) {
         if (args.length < 2) {
@@ -104,12 +129,12 @@ public class ShareCommand implements CommandExecutor, TabCompleter {
             return;
         }
 
-        unifiedGui.openMainGui(player, target.getUniqueId());
+        guiManager.openMain(player, target.getUniqueId());
         player.sendMessage(ChatColor.GREEN + target.getName() + " のエンダーチェストを開きました。");
     }
 
     // ===================================================
-    // /shareec add <プレイヤー>
+    // /shareec add <player>
     // ===================================================
     private void handleAdd(Player player, String[] args) {
         if (args.length < 2) {
@@ -117,24 +142,18 @@ public class ShareCommand implements CommandExecutor, TabCompleter {
             return;
         }
 
-        if (!plugin.getConfig().getBoolean("enabled")) {
-            player.sendMessage(ChatColor.RED + "現在プラグインは無効化されています。");
-            return;
-        }
-
         OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
-        UUID uuid = player.getUniqueId();
-
         if (target == null || !target.hasPlayedBefore()) {
             player.sendMessage(ChatColor.RED + "そのプレイヤーは存在しません。");
             return;
         }
 
+        UUID uuid = player.getUniqueId();
         List<UUID> sharedTo = data.getSharedTo(uuid);
         int limit = data.getShareLimit(uuid);
 
         if (sharedTo.contains(target.getUniqueId())) {
-            player.sendMessage(ChatColor.YELLOW + "すでに " + target.getName() + " と共有しています。");
+            player.sendMessage(ChatColor.YELLOW + "すでに共有済みです。");
             return;
         }
 
@@ -148,7 +167,7 @@ public class ShareCommand implements CommandExecutor, TabCompleter {
     }
 
     // ===================================================
-    // /shareec remove <プレイヤー>
+    // /shareec remove <player>
     // ===================================================
     private void handleRemove(Player player, String[] args) {
         if (args.length < 2) {
@@ -167,9 +186,7 @@ public class ShareCommand implements CommandExecutor, TabCompleter {
 
         data.removeSharedTo(uuid, target.getUniqueId());
         player.sendMessage(ChatColor.RED + target.getName() + " との共有を解除しました。");
-
-        // ✅ GUIが開いている場合、再描画
-        unifiedGui.refreshConfigGui(player);
+        guiManager.openConfig(player);
     }
 
     // ===================================================
@@ -196,12 +213,16 @@ public class ShareCommand implements CommandExecutor, TabCompleter {
     // ===================================================
     private void handleToggle(Player player, boolean state) {
         data.setPlayerEnabled(player.getUniqueId(), state);
-        if (state)
-            player.sendMessage(ChatColor.GREEN + "共有機能を有効化しました。");
-        else
-            player.sendMessage(ChatColor.RED + "共有機能を無効化しました。");
-    }
 
+        if (state) {
+            player.sendMessage(ChatColor.GREEN + "共有機能を有効化しました。");
+        } else {
+            player.sendMessage(ChatColor.RED + "共有機能を無効化しました。");
+            // 🔒 自分のエンダーチェストを通常動作に戻す（同期解除）
+            plugin.getGuiManager().close(player);
+        }
+    }
+   
     // ===================================================
     // ヘルプ
     // ===================================================
@@ -216,17 +237,29 @@ public class ShareCommand implements CommandExecutor, TabCompleter {
         player.sendMessage(ChatColor.GRAY + "(※ /shareec openec はGUI専用コマンドです)");
     }
 
-    // ===================================================
-    // タブ補完
-    // ===================================================
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (!(sender instanceof Player player)) return Collections.emptyList();
 
+        boolean isAdmin = player.hasPermission("shareec.admin") || player.isOp();
+
+        // 一般ユーザー補完
         if (args.length == 1) {
-            return List.of("add", "remove", "timelist", "on", "off", "config", "help");
+            List<String> base = new ArrayList<>(List.of("add", "remove", "timelist", "on", "off", "help", "config"));
+            if (isAdmin) {
+                base.add("admin");
+                base.add("status");
+            }
+            return partial(base, args[0]);
         }
 
+        // /shareec add <player>
+        if (args.length == 2 && args[0].equalsIgnoreCase("add")) return onlinePlayers(args[1]);
+
+        // /shareec remove <player>
+        if (args.length == 2 && args[0].equalsIgnoreCase("remove")) return onlinePlayers(args[1]);
+
+        // /shareec config <player>
         if (args.length == 2 && args[0].equalsIgnoreCase("config")) {
             List<UUID> sharedTo = data.getSharedTo(player.getUniqueId());
             List<String> names = new ArrayList<>();
@@ -234,9 +267,58 @@ public class ShareCommand implements CommandExecutor, TabCompleter {
                 OfflinePlayer p = Bukkit.getOfflinePlayer(id);
                 if (p.getName() != null) names.add(p.getName());
             }
-            return names;
+            return partial(names, args[1]);
+        }
+
+        // ===== 管理者用補完 =====
+        if (isAdmin && args[0].equalsIgnoreCase("admin")) {
+
+            // /shareec admin
+            if (args.length == 2) {
+                return partial(List.of(
+                        "help", "status", "on", "off", "ban", "unban", "banlist", "time", "timelist", "add", "remove"
+                ), args[1]);
+            }
+
+            // /shareec admin status <sub>
+            if (args.length == 3 && args[1].equalsIgnoreCase("status")) {
+                return partial(List.of("openinv", "on", "off"), args[2]);
+            }
+
+            // /shareec admin status on|off <player>
+            if (args.length == 4 && args[1].equalsIgnoreCase("status")
+                    && (args[2].equalsIgnoreCase("on") || args[2].equalsIgnoreCase("off"))) {
+                return onlinePlayers(args[3]);
+            }
+
+            // /shareec admin ban|unban <player>
+            if (args.length == 3 && (args[1].equalsIgnoreCase("ban") || args[1].equalsIgnoreCase("unban"))) {
+                return onlinePlayers(args[2]);
+            }
+
+            // ✅ /shareec admin timelist <player>
+            if (args.length == 3 && args[1].equalsIgnoreCase("timelist")) {
+                return onlinePlayers(args[2]);
+            }
         }
 
         return Collections.emptyList();
+    }
+
+    /** 部分一致補完 */
+    private List<String> partial(Collection<String> base, String arg) {
+        return base.stream()
+                .filter(s -> s.toLowerCase().startsWith(arg.toLowerCase()))
+                .sorted()
+                .toList();
+    }
+
+    /** オンラインプレイヤー一覧 */
+    private List<String> onlinePlayers(String arg) {
+        return Bukkit.getOnlinePlayers().stream()
+                .map(Player::getName)
+                .filter(name -> name.toLowerCase().startsWith(arg.toLowerCase()))
+                .sorted()
+                .toList();
     }
 }

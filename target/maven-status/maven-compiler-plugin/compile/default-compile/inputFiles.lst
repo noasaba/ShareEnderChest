@@ -1,7 +1,13 @@
-C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\gui\UnifiedGui.java
-C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\ShareEnderChestPlugin.java
+C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\gui\GuiManager.java
+C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\log\ChestWatcher.java
+C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\gui\GuiListener.java
 C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\data\DataStore.java
+C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\visual\VisualSoundManager.java
 C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\command\HelpCommand.java
-C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\command\ShareCommand.java
 C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\data\LockService.java
 C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\command\AdminCommand.java
+C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\gui\EnderChestSyncService.java
+C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\ShareEnderChestPlugin.java
+C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\log\LogManager.java
+C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\gui\GuiFactory.java
+C:\Users\shoda\Desktop\ShareEnderChest\src\main\java\com\example\shareec\command\ShareCommand.java
